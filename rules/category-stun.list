@@ -1,3 +1,4 @@
+DOMAIN-SUFFIX,metered.live
 DOMAIN,iphone-stun.strato-iphone.de
 DOMAIN,numb.viagenie.ca
 DOMAIN,relay.webwormhole.io
@@ -356,4 +357,3 @@ DOMAIN,stun2.l.google.com
 DOMAIN,stun3.l.google.com
 DOMAIN,stun4.l.google.com
 DOMAIN,stunserver.org
-DOMAIN-SUFFIX,metered.live
