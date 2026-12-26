@@ -27,6 +27,28 @@ jobs:
       - name: Generate geoip rulesets
         run: python scripts/geoip_to_shadowrocket.py
 
+      - name: Generate Johnshall advertising rules
+        run: |
+          set -euo pipefail
+
+          mkdir -p rules-jsh
+
+          curl -fsSL --retry 3 \
+            https://raw.githubusercontent.com/Johnshall/Shadowrocket-ADBlock-Rules-Forever/release/sr_ad_only.conf \
+            -o /tmp/johnshall.conf
+
+          awk '
+            { sub(/^[[:space:]]+/, ""); sub(/[[:space:]]+$/, "") }
+            /^\[/ { active = (tolower($0) == "[rule]"); next }
+            !active { next }
+            toupper($0) ~ /^DOMAIN(-(SUFFIX|KEYWORD|WILDCARD|REGEX))?,.+,[[:space:]]*REJECT$/ {
+              sub(/,[^,]+$/, "")
+              print
+              count++
+            }
+            END { if (!count) exit 1 }
+          ' /tmp/johnshall.conf > rules-jsh/category-ads-jsh.list
+          
       - name: Commit and push
         run: |
           git config user.name "github-actions[bot]"
