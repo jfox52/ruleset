@@ -1,0 +1,64 @@
+name: Update Shadowrocket rulesets
+
+on:
+  schedule:
+    - cron: '30 0 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Generate geosite rulesets
+        run: python scripts/geosite_to_shadowrocket.py
+
+      - name: Generate geoip rulesets
+        run: python scripts/geoip_to_shadowrocket.py
+
+      - name: Generate Johnshall advertising rules
+        run: |
+          set -euo pipefail
+
+          mkdir -p rules-jsh
+
+          curl -fsSL --retry 3 \
+            https://raw.githubusercontent.com/Johnshall/Shadowrocket-ADBlock-Rules-Forever/release/sr_ad_only.conf \
+            -o /tmp/johnshall.conf
+
+          awk '
+            { sub(/^[[:space:]]+/, ""); sub(/[[:space:]]+$/, "") }
+            /^\[/ { active = (tolower($0) == "[rule]"); next }
+            !active { next }
+            toupper($0) ~ /^DOMAIN(-(SUFFIX|KEYWORD|WILDCARD|REGEX))?,.+,[[:space:]]*REJECT$/ {
+              sub(/,[^,]+$/, "")
+              print
+              count++
+            }
+            END { if (!count) exit 1 }
+          ' /tmp/johnshall.conf > rules-jsh/category-ads-jsh.list
+          
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add rules/ rules-ip/ rules-jsh/
+
+          if git diff --cached --quiet; then
+            echo "No changes in rules"
+          else
+            git commit -m "chore: update rules"
+            git push
+          fi
