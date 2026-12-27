@@ -29,7 +29,7 @@ DOMAIN_FULL = 3
 
 SHADOWROCKET_RULE_TYPES = {
     DOMAIN_PLAIN: "DOMAIN-KEYWORD",
-    DOMAIN_REGEX: "DOMAIN-REGEX",
+    DOMAIN_REGEX: "URL-REGEX",
     DOMAIN_DOMAIN: "DOMAIN-SUFFIX",
     DOMAIN_FULL: "DOMAIN",
 }
@@ -154,6 +154,25 @@ def parse_geosite_list(data: bytes) -> list[GeoSite]:
     return sites
 
 
+def host_url_regex(expr: str) -> str:
+    """Adapt end-anchored geosite patterns to HTTP(S) host matching only."""
+    if not expr.endswith("$") or any(ch in expr for ch in '"\r\n'):
+        raise ValueError(f"Review unsupported geosite expression: {expr!r}")
+    body = expr[:-1]
+    if body.startswith(r"(^|\.)"):
+        body = r"(?:[a-z0-9_.-]+\.)?" + body[len(r"(^|\.)"):]
+    elif body.startswith("^"):
+        body = body[1:]
+    elif not body.startswith(".+"):
+        body = r"[a-z0-9_.-]*" + body
+    # Domain regex wildcards must not consume paths, ports or userinfo.
+    body = body.replace(r"[^\.]", r"[a-z0-9_-]").replace(r"\S", r"[a-z0-9_.-]")
+    body = re.sub(r"(?<!\\)\.([+*])", r"[a-z0-9_.-]\1", body)
+    pattern = r"^https?:\/\/(?:" + body + r")\.?(?::[0-9]+)?(?:[/?#].*)?$"
+    re.compile(pattern)
+    return '"' + pattern + '"'
+
+
 def shadowrocket_lines(site: GeoSite) -> list[str]:
     lines: list[str] = []
     seen: set[str] = set()
@@ -162,7 +181,8 @@ def shadowrocket_lines(site: GeoSite) -> list[str]:
         rule_type = SHADOWROCKET_RULE_TYPES.get(domain.type)
         if rule_type is None:
             continue
-        line = f"{rule_type},{domain.value}"
+        value = host_url_regex(domain.value) if domain.type == DOMAIN_REGEX else domain.value
+        line = f"{rule_type},{value}"
         if line not in seen:
             seen.add(line)
             lines.append(line)
