@@ -37,18 +37,50 @@ jobs:
             https://raw.githubusercontent.com/Johnshall/Shadowrocket-ADBlock-Rules-Forever/release/sr_ad_only.conf \
             -o /tmp/johnshall.conf
 
-          awk '
-            { sub(/^[[:space:]]+/, ""); sub(/[[:space:]]+$/, "") }
-            /^\[/ { active = (tolower($0) == "[rule]"); next }
-            !active { next }
-            toupper($0) ~ /^DOMAIN(-(SUFFIX|KEYWORD|WILDCARD|REGEX))?,.+,[[:space:]]*REJECT$/ {
-              sub(/,[^,]+$/, "")
-              print
-              count++
-            }
-            END { if (!count) exit 1 }
-          ' /tmp/johnshall.conf > rules-jsh/category-ads-jsh.list
-          
+          python - <<'PYTHON'
+          from collections import Counter
+          from pathlib import Path
+
+          source = Path("/tmp/johnshall.conf")
+          target = Path("rules-jsh/category-ads-jsh.list")
+          allowed = {"DOMAIN", "DOMAIN-SUFFIX", "DOMAIN-KEYWORD", "DOMAIN-WILDCARD", "URL-REGEX"}
+          active = False
+          output = []
+          skipped = Counter()
+
+          for line in source.read_text(encoding="utf-8-sig").splitlines():
+              line = line.strip()
+              if not line or line.startswith(("#", ";", "//")):
+                  continue
+              if line.startswith("["):
+                  active = line.lower() == "[rule]"
+                  continue
+              if not active:
+                  continue
+              kind, _, rest = line.partition(",")
+              value, sep, policy = rest.rpartition(",")
+              kind, value = kind.strip().upper(), value.strip()
+              if kind not in allowed or not sep or policy.strip().upper() != "REJECT" or not value:
+                  skipped["excluded type or policy"] += 1
+                  continue
+              if kind == "URL-REGEX":
+                  if value.startswith('"') and value.endswith('"'):
+                      value = value[1:-1]
+                  if not value or '"' in value:
+                      skipped["ambiguous regex"] += 1
+                      continue
+                  value = '"' + value + '"'
+              elif "," in value or any(ch.isspace() for ch in value):
+                  skipped["malformed domain"] += 1
+                  continue
+              output.append(f"{kind},{value}")
+
+          if not output:
+              raise SystemExit("No matching Johnshall rules. Check the source format.")
+          target.write_text("\n".join(output) + "\n", encoding="utf-8")
+          print(f"Johnshall: {len(output)} rules kept, {sum(skipped.values())} skipped")
+          PYTHON
+
       - name: Commit and push
         run: |
           git config user.name "github-actions[bot]"
